@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>LayerLens — ArcGIS Layer Inspector</title>
+  <link rel="stylesheet" href="https://js.arcgis.com/4.30/esri/themes/dark/main.css"/>
+  <script src="https://js.arcgis.com/4.30/"></script>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    :root{
+      --bg:#070c10;--surface:#0f1a22;--surface2:#162230;
+      --border:#1e3040;--accent:#00c9a7;--accent2:#2979ff;
+      --accent3:#ff6b35;--accent4:#a78bfa;--warn:#ffb700;
+      --text:#dde4ea;--dim:#6e8494;--muted:#344755;
+    }
+    html,body{height:100%;overflow:hidden}
+    body{background:var(--bg);color:var(--text);font-family:'Instrument Sans',sans-serif;display:flex;flex-direction:column}
+
+    .topbar{display:flex;align-items:center;justify-content:space-between;padding:0 20px;height:48px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0}
+    .topbar-brand{font-family:'DM Mono',monospace;font-size:13px;color:var(--accent);letter-spacing:.08em}
+    .topbar-meta{font-family:'DM Mono',monospace;font-size:10px;color:var(--dim)}
+    .btn-sm{font-family:'DM Mono',monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;padding:6px 14px;border-radius:2px;border:none;cursor:pointer;transition:all .2s}
+    .btn-add{background:rgba(0,201,167,.12);border:1px solid rgba(0,201,167,.3);color:var(--accent)}
+    .btn-add:hover{background:rgba(0,201,167,.22)}
+
+    .main{display:flex;flex:1;overflow:hidden}
+
+    /* PANEL */
+    .panel{width:340px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+    .panel-tabs{display:flex;border-bottom:1px solid var(--border);flex-shrink:0}
+    .panel-tab{
+      flex:1;padding:10px;font-family:'DM Mono',monospace;font-size:9px;
+      letter-spacing:.12em;text-transform:uppercase;text-align:center;
+      color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;
+      transition:all .2s;
+    }
+    .panel-tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+    .panel-tab:hover{color:var(--text)}
+
+    .panel-body{flex:1;overflow-y:auto;padding:16px}
+
+    /* Layer card */
+    .layer-card{
+      background:var(--surface2);border:1px solid var(--border);
+      border-radius:3px;margin-bottom:8px;overflow:hidden;
+      transition:border-color .2s;cursor:pointer;
+    }
+    .layer-card:hover{border-color:rgba(0,201,167,.3)}
+    .layer-card.selected{border-color:var(--accent)}
+    .layer-header{display:flex;align-items:center;gap:10px;padding:12px}
+    .layer-color{width:10px;height:10px;border-radius:2px;flex-shrink:0}
+    .layer-name{font-size:13px;font-weight:500;flex:1}
+    .layer-type{font-family:'DM Mono',monospace;font-size:8px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase}
+    .layer-badges{display:flex;gap:6px;padding:0 12px 10px}
+    .badge{font-family:'DM Mono',monospace;font-size:8px;padding:2px 8px;border-radius:2px;letter-spacing:.08em}
+    .badge-visible{color:var(--accent);background:rgba(0,201,167,.1);border:1px solid rgba(0,201,167,.25)}
+    .badge-hidden{color:var(--warn);background:rgba(255,183,0,.1);border:1px solid rgba(255,183,0,.25)}
+    .badge-scale{color:var(--accent3);background:rgba(255,107,53,.1);border:1px solid rgba(255,107,53,.25)}
+    .badge-type{color:var(--accent4);background:rgba(167,139,250,.1);border:1px solid rgba(167,139,250,.25)}
+    .layer-toggle{
+      margin-left:auto;background:none;border:1px solid var(--border);
+      color:var(--dim);cursor:pointer;font-size:11px;padding:3px 8px;
+      border-radius:2px;transition:all .2s;font-family:'DM Mono',monospace;
+    }
+    .layer-toggle:hover{border-color:var(--accent);color:var(--accent)}
+
+    /* Detail panel */
+    .detail-section{margin-bottom:20px}
+    .detail-title{font-family:'DM Mono',monospace;font-size:9px;color:var(--accent);letter-spacing:.15em;text-transform:uppercase;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+    .detail-row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(30,48,64,.5);font-size:12px}
+    .detail-key{color:var(--dim)}
+    .detail-val{font-family:'DM Mono',monospace;font-size:11px;color:var(--text);text-align:right;max-width:180px;word-break:break-all}
+    .detail-val.good{color:var(--accent)}
+    .detail-val.warn{color:var(--warn)}
+    .detail-val.bad{color:var(--accent3)}
+
+    .field-item{background:var(--surface2);border:1px solid var(--border);border-radius:2px;padding:8px 10px;margin-bottom:6px}
+    .field-name{font-family:'DM Mono',monospace;font-size:11px;color:var(--text);margin-bottom:2px}
+    .field-meta{font-family:'DM Mono',monospace;font-size:9px;color:var(--muted)}
+
+    /* Map */
+    #map-container{flex:1;position:relative}
+    #viewDiv{width:100%;height:100%}
+    .map-badge{position:absolute;font-family:'DM Mono',monospace;font-size:9px;background:rgba(7,12,16,.88);border:1px solid var(--border);border-radius:2px;padding:5px 10px;color:var(--accent);letter-spacing:.1em;pointer-events:none}
+    .map-badge.top-left{top:14px;left:14px}
+    .sdk-badge{position:absolute;bottom:40px;right:14px;font-family:'DM Mono',monospace;font-size:9px;background:rgba(7,12,16,.88);border:1px solid rgba(0,201,167,.25);border-radius:2px;padding:5px 12px;color:var(--accent);letter-spacing:.1em;pointer-events:none}
+
+    .empty-detail{text-align:center;padding:32px 16px;color:var(--muted);font-size:13px;line-height:1.6}
+    .empty-detail .emoji{font-size:28px;margin-bottom:10px}
+  </style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-brand">🔬 LayerLens <span style="color:var(--muted);font-weight:300">/ Layer Inspector</span></div>
+  <div class="topbar-meta" id="topbar-status">4 layers loaded · Click a layer to inspect</div>
+  <div style="display:flex;gap:8px">
+    <button class="btn-sm btn-add" onclick="addGraphicsLayer()">+ Add Layer</button>
+  </div>
+</div>
+
+<div class="main">
+  <div class="panel">
+    <div class="panel-tabs">
+      <div class="panel-tab active" onclick="switchTab('layers',this)">Layers</div>
+      <div class="panel-tab" onclick="switchTab('detail',this)">Inspect</div>
+      <div class="panel-tab" onclick="switchTab('fields',this)">Fields</div>
+    </div>
+    <div class="panel-body">
+      <!-- Layers tab -->
+      <div id="tab-layers">
+        <div id="layer-list"></div>
+      </div>
+      <!-- Detail tab -->
+      <div id="tab-detail" style="display:none">
+        <div id="detail-content">
+          <div class="empty-detail"><div class="emoji">🔍</div>Select a layer from the Layers tab to inspect its properties.</div>
+        </div>
+      </div>
+      <!-- Fields tab -->
+      <div id="tab-fields" style="display:none">
+        <div id="fields-content">
+          <div class="empty-detail"><div class="emoji">📋</div>Select a layer to view its field schema.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="map-container">
+    <div id="viewDiv"></div>
+    <div class="map-badge top-left">ArcGIS Maps SDK 4.30 · LayerView API</div>
+    <div class="sdk-badge">Built by Ariful Islam · Esri Support Analyst II</div>
+  </div>
+</div>
+
+<script>
+require([
+  "esri/Map",
+  "esri/views/MapView",
+  "esri/layers/GraphicsLayer",
+  "esri/layers/FeatureLayer",
+  "esri/Graphic",
+  "esri/symbols/SimpleMarkerSymbol",
+  "esri/symbols/SimpleLineSymbol",
+  "esri/symbols/SimpleFillSymbol",
+  "esri/widgets/Zoom",
+  "esri/widgets/ScaleBar"
+], function(
+  Map, MapView, GraphicsLayer, FeatureLayer,
+  Graphic, SimpleMarkerSymbol, SimpleLineSymbol, SimpleFillSymbol,
+  Zoom, ScaleBar
+) {
+
+  // ── MAP
+  const map = new Map({ basemap: "dark-gray-vector" });
+  const view = new MapView({
+    container: "viewDiv", map,
+    center: [-118.25, 34.052], zoom: 11,
+    ui: { components: [] }
+  });
+  view.ui.add(new Zoom({ view }), "bottom-right");
+  view.ui.add(new ScaleBar({ view, unit:"metric" }), "bottom-left");
+
+  // ── ADD SAMPLE LAYERS
+  const gl1 = new GraphicsLayer({ title:"Incidents", id:"gl-incidents", visible:true, minScale:0, maxScale:0 });
+  const gl2 = new GraphicsLayer({ title:"Routes",    id:"gl-routes",    visible:true, minScale:0, maxScale:0 });
+  const gl3 = new GraphicsLayer({ title:"Zones",     id:"gl-zones",     visible:true, minScale:0, maxScale:0 });
+
+  // Public FeatureLayer (no auth needed)
+  const fl1 = new FeatureLayer({
+    url: "https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_States_Generalized/FeatureServer/0",
+    title: "USA States",
+    id: "fl-states",
+    visible: true,
+    opacity: 0.3
+  });
+
+  map.addMany([fl1, gl3, gl2, gl1]);
+
+  // Add sample graphics
+  for (let i = 0; i < 5; i++) {
+    gl1.add(new Graphic({
+      geometry: { type:"point", longitude:-118.2 + (Math.random()-.5)*.3, latitude:34.05 + (Math.random()-.5)*.2 },
+      symbol: new SimpleMarkerSymbol({ style:"triangle", color:[255,107,53,220], size:12, outline:{color:[7,12,16],width:2} })
+    }));
+  }
+  gl2.add(new Graphic({
+    geometry: { type:"polyline", paths:[[[-118.35,34.02],[-118.25,34.05],[-118.15,34.08],[-118.05,34.06]]] },
+    symbol: new SimpleLineSymbol({ color:[41,121,255,180], width:2.5, style:"solid" })
+  }));
+  gl3.add(new Graphic({
+    geometry: { type:"polygon", rings:[[[-118.30,34.00],[-118.15,34.00],[-118.15,34.10],[-118.30,34.10],[-118.30,34.00]]] },
+    symbol: new SimpleFillSymbol({ color:[0,201,167,25], outline:{color:[0,201,167,150],width:1.5,style:"dash"} })
+  }));
+
+  // ── LAYER METADATA
+  const layerMeta = {
+    "gl-incidents": {
+      color:"#ff6b35", type:"GraphicsLayer", renderer:"SimpleMarkerSymbol (triangle)",
+      fields:[
+        {name:"OBJECTID",type:"esriFieldTypeOID",alias:"Object ID"},
+        {name:"incident_type",type:"esriFieldTypeString",alias:"Incident Type"},
+        {name:"severity",type:"esriFieldTypeInteger",alias:"Severity Level"},
+        {name:"reported_at",type:"esriFieldTypeDate",alias:"Reported At"},
+        {name:"agent_id",type:"esriFieldTypeString",alias:"Assigned Agent"},
+      ],
+      issues:[]
+    },
+    "gl-routes": {
+      color:"#2979ff", type:"GraphicsLayer", renderer:"SimpleLineSymbol",
+      fields:[
+        {name:"OBJECTID",type:"esriFieldTypeOID",alias:"Object ID"},
+        {name:"route_name",type:"esriFieldTypeString",alias:"Route Name"},
+        {name:"distance_km",type:"esriFieldTypeDouble",alias:"Distance (km)"},
+        {name:"est_time_min",type:"esriFieldTypeInteger",alias:"Est. Time (min)"},
+      ],
+      issues:[]
+    },
+    "gl-zones": {
+      color:"#00c9a7", type:"GraphicsLayer", renderer:"SimpleFillSymbol",
+      fields:[
+        {name:"OBJECTID",type:"esriFieldTypeOID",alias:"Object ID"},
+        {name:"zone_name",type:"esriFieldTypeString",alias:"Zone Name"},
+        {name:"zone_type",type:"esriFieldTypeString",alias:"Zone Type"},
+        {name:"area_sqkm",type:"esriFieldTypeDouble",alias:"Area (sq km)"},
+      ],
+      issues:[]
+    },
+    "fl-states": {
+      color:"#a78bfa", type:"FeatureLayer", renderer:"SimpleFillSymbol",
+      fields:[
+        {name:"OBJECTID",type:"esriFieldTypeOID",alias:"Object ID"},
+        {name:"STATE_NAME",type:"esriFieldTypeString",alias:"State Name"},
+        {name:"STATE_ABBR",type:"esriFieldTypeString",alias:"Abbreviation"},
+        {name:"POP2000",type:"esriFieldTypeInteger",alias:"Population (2000)"},
+        {name:"SQMI",type:"esriFieldTypeDouble",alias:"Area (sq mi)"},
+        {name:"Shape_Area",type:"esriFieldTypeDouble",alias:"Shape Area"},
+      ],
+      issues:["minScale not set — layer visible at all zoom levels"]
+    }
+  };
+
+  let selectedLayerId = null;
+  let addedCount = 0;
+
+  // ── RENDER LAYER LIST
+  function renderLayerList() {
+    const layers = map.layers.toArray().reverse();
+    const list = document.getElementById("layer-list");
+    list.innerHTML = layers.map(layer => {
+      const meta = layerMeta[layer.id] || { color:"#6e8494", type:"Layer", fields:[], issues:[] };
+      const isSelected = layer.id === selectedLayerId;
+      const hasIssue = meta.issues && meta.issues.length > 0;
+      return `
+        <div class="layer-card ${isSelected ? 'selected':''}" onclick="selectLayer('${layer.id}')">
+          <div class="layer-header">
+            <div class="layer-color" style="background:${meta.color}"></div>
+            <div style="flex:1">
+              <div class="layer-name">${layer.title}</div>
+              <div class="layer-type">${meta.type}</div>
+            </div>
+            <button class="layer-toggle" onclick="event.stopPropagation();toggleLayer('${layer.id}',this)">
+              ${layer.visible ? 'Hide':'Show'}
+            </button>
+          </div>
+          <div class="layer-badges">
+            <span class="badge ${layer.visible ? 'badge-visible':'badge-hidden'}">
+              ${layer.visible ? '● Visible':'○ Hidden'}
+            </span>
+            <span class="badge badge-type">${meta.type}</span>
+            ${hasIssue ? `<span class="badge badge-scale">⚠ Issue</span>` : ''}
+            <span class="badge" style="color:var(--muted);background:rgba(52,71,85,.2);border:1px solid var(--border)">
+              z-${map.layers.indexOf(layer)+1}
+            </span>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  window.selectLayer = function(id) {
+    selectedLayerId = id;
+    renderLayerList();
+    renderDetail(id);
+    renderFields(id);
+    // Switch to detail tab
+    switchTab('detail', document.querySelectorAll('.panel-tab')[1]);
+  };
+
+  window.toggleLayer = function(id, btn) {
+    const layer = map.findLayerById(id);
+    if (!layer) return;
+    layer.visible = !layer.visible;
+    btn.textContent = layer.visible ? 'Hide' : 'Show';
+    renderLayerList();
+  };
+
+  function renderDetail(id) {
+    const layer = map.findLayerById(id);
+    const meta = layerMeta[id];
+    if (!layer || !meta) return;
+
+    const graphics = layer.graphics ? layer.graphics.length : '—';
+
+    document.getElementById("detail-content").innerHTML = `
+      <div class="detail-section">
+        <div class="detail-title">Layer Properties</div>
+        <div class="detail-row"><span class="detail-key">Title</span><span class="detail-val">${layer.title}</span></div>
+        <div class="detail-row"><span class="detail-key">ID</span><span class="detail-val">${layer.id}</span></div>
+        <div class="detail-row"><span class="detail-key">Type</span><span class="detail-val good">${meta.type}</span></div>
+        <div class="detail-row"><span class="detail-key">Visible</span><span class="detail-val ${layer.visible ? 'good':'warn'}">${layer.visible}</span></div>
+        <div class="detail-row"><span class="detail-key">Opacity</span><span class="detail-val">${layer.opacity}</span></div>
+        <div class="detail-row"><span class="detail-key">Z-Index</span><span class="detail-val">${map.layers.indexOf(layer)+1}</span></div>
+        ${layer.graphics ? `<div class="detail-row"><span class="detail-key">Graphics count</span><span class="detail-val good">${graphics}</span></div>` : ''}
+        ${layer.url ? `<div class="detail-row"><span class="detail-key">Service URL</span><span class="detail-val">${layer.url.split('/').slice(-3).join('/')}</span></div>` : ''}
+      </div>
+
+      <div class="detail-section">
+        <div class="detail-title">Renderer</div>
+        <div class="detail-row"><span class="detail-key">Symbol type</span><span class="detail-val good">${meta.renderer || '—'}</span></div>
+        <div class="detail-row"><span class="detail-key">minScale</span><span class="detail-val ${layer.minScale === 0 ? 'warn':'good'}">${layer.minScale === 0 ? '0 (all scales)' : layer.minScale}</span></div>
+        <div class="detail-row"><span class="detail-key">maxScale</span><span class="detail-val">${layer.maxScale}</span></div>
+      </div>
+
+      ${meta.issues && meta.issues.length > 0 ? `
+        <div class="detail-section">
+          <div class="detail-title">⚠ Issues Detected</div>
+          ${meta.issues.map(i => `
+            <div style="background:rgba(255,107,53,.08);border:1px solid rgba(255,107,53,.25);border-radius:2px;padding:10px 12px;margin-bottom:8px;font-size:12px;color:var(--accent3)">${i}</div>
+          `).join('')}
+        </div>
+      ` : `
+        <div class="detail-section">
+          <div class="detail-title">✓ Health Check</div>
+          <div style="background:rgba(0,201,167,.08);border:1px solid rgba(0,201,167,.2);border-radius:2px;padding:10px 12px;font-size:12px;color:var(--accent)">No issues detected — layer configured correctly.</div>
+        </div>
+      `}
+    `;
+  }
+
+  function renderFields(id) {
+    const meta = layerMeta[id];
+    if (!meta) return;
+    const typeColors = {
+      esriFieldTypeOID:"#00c9a7",
+      esriFieldTypeString:"#2979ff",
+      esriFieldTypeInteger:"#a78bfa",
+      esriFieldTypeDouble:"#ffb700",
+      esriFieldTypeDate:"#ff6b35"
+    };
+    document.getElementById("fields-content").innerHTML = `
+      <div style="font-family:'DM Mono',monospace;font-size:9px;color:var(--muted);letter-spacing:.15em;text-transform:uppercase;margin-bottom:12px">
+        ${meta.fields.length} fields · ${meta.type}
+      </div>
+      ${meta.fields.map(f => `
+        <div class="field-item">
+          <div class="field-name">${f.name}</div>
+          <div class="field-meta" style="color:${typeColors[f.type]||'#6e8494'}">${f.type} · ${f.alias}</div>
+        </div>
+      `).join('')}
+    `;
+  }
+
+  // ── TABS
+  window.switchTab = function(tab, el) {
+    document.querySelectorAll('.panel-tab').forEach(t => t.classList.remove('active'));
+    el.classList.add('active');
+    ['layers','detail','fields'].forEach(t => {
+      document.getElementById(`tab-${t}`).style.display = t === tab ? 'block':'none';
+    });
+  };
+
+  // ── ADD GRAPHICS LAYER
+  window.addGraphicsLayer = function() {
+    addedCount++;
+    const colors = [[0,201,167],[41,121,255],[167,139,250],[255,183,0]];
+    const color = colors[(addedCount-1) % colors.length];
+    const id = `custom-layer-${addedCount}`;
+    const gl = new GraphicsLayer({ title:`Custom Layer ${addedCount}`, id, visible:true });
+
+    // Add a few random graphics
+    for (let i = 0; i < 3; i++) {
+      gl.add(new Graphic({
+        geometry: { type:"point", longitude:-118.25+(Math.random()-.5)*.4, latitude:34.05+(Math.random()-.5)*.25 },
+        symbol: new SimpleMarkerSymbol({ style:"circle", color:[...color,200], size:10, outline:{color:[7,12,16],width:2} })
+      }));
+    }
+
+    map.add(gl);
+    layerMeta[id] = {
+      color:`rgb(${color.join(',')})`,
+      type:"GraphicsLayer",
+      renderer:"SimpleMarkerSymbol (circle)",
+      fields:[
+        {name:"OBJECTID",type:"esriFieldTypeOID",alias:"Object ID"},
+        {name:"name",type:"esriFieldTypeString",alias:"Name"},
+        {name:"value",type:"esriFieldTypeDouble",alias:"Value"},
+      ],
+      issues:[]
+    };
+    renderLayerList();
+    document.getElementById("topbar-status").textContent = `${map.layers.length} layers loaded`;
+  };
+
+  // Init
+  view.when(() => {
+    renderLayerList();
+    document.getElementById("topbar-status").textContent = `${map.layers.length} layers loaded · Click a layer to inspect`;
+  });
+
+  map.layers.on("change", () => renderLayerList());
+});
+</script>
+</body>
+</html>
